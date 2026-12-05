@@ -1,0 +1,16 @@
+rank,date_time_utc,location,drop_m_highrate,drop_m_10min,sample_interval_s,mag,distance_km,back_azimuth_deg,depth_km,PGV_mm_s_0.01-0.1Hz,hand_verdict
+1,2019-07-06 03:19,Ridgecrest Earthquake Sequence,1.01,0.51,10.0,7.1,236.0,152.0,8.0,4.25,real
+2,2021-07-29 06:15,"2021 Chignik, Alaska Earthquake",0.8,0.3,10.0,8.2,3517.0,317.0,35.0,3.22,real
+3,2020-06-23 15:29,"9 km SE of Santa María Xadani, Mexico",0.58,0.13,10.0,7.4,3293.0,131.0,20.0,1.82,real
+4,2021-03-04 19:28,"2021 Kermadec Islands, New Zealand Earthquake",0.52,0.25,10.0,8.1,9626.0,228.0,29.0,0.75,real
+5,2024-12-05 18:44,"2024 Offshore Cape Mendocino, California Earthquake",0.48,0.08,10.0,7.0,616.0,301.0,10.0,2.79,real
+6,2020-07-22 06:12,"2020 Perryville, Alaska Earthquake",0.48,0.1,10.0,7.8,3550.0,316.0,28.0,0.87,real
+7,2012-03-20 18:02,"6 km E of Santiago Llano Grande, Mexico",0.47,0.03,5.0,7.4,3095.0,134.0,20.0,0.74,real
+8,2021-08-14 12:29,"Nippes, Haiti",0.42,0.11,10.0,7.2,4881.0,103.0,10.0,0.46,real
+9,2016-12-08 17:38,"69 km WSW of Kirakira, Solomon Islands",0.31,0.15,10.0,7.8,9852.0,256.0,40.0,0.64,real
+10,2012-08-27 04:37,"126 km S of Puerto El Triunfo, El Salvador",0.3,0.05,5.0,7.3,4126.0,125.0,28.0,0.32,real
+11,2015-09-16 22:54,"48 km W of Illapel, Chile",0.28,0.14,5.0,8.3,9095.0,141.0,22.0,0.58,real
+12,2020-10-19 20:54,"2020 Sand Point, Alaska Earthquake",0.28,0.06,10.0,7.6,3600.0,315.0,28.0,0.63,real
+13,2012-09-05 14:42,"11 km ENE of Hojancha, Costa Rica",0.27,0.02,5.0,7.6,4534.0,124.0,35.0,0.6,real
+14,2020-01-28 19:10,"123 km NNW of Lucea, Jamaica",0.23,0.07,10.0,7.7,4366.0,106.0,15.0,0.56,real
+15,2014-04-13 12:36,"112 km S of Kirakira, Solomon Islands",0.21,0.02,5.0,7.4,9845.0,254.0,39.0,0.25,real
