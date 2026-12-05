@@ -5,3 +5,5 @@ matplotlib
 scikit-learn
 astropy
 jupytext
+cartopy
+obspy

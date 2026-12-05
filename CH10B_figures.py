@@ -24,7 +24,7 @@
 #
 # **Part 1** is the model of Section 5.5 (Equations 1-7) and Figures 9 and 10, which need no data.
 # **Part 2** reads the data and draws the figures of the Supporting Information (Figures S1 to S15).
-# **Part 3** draws Figures 7 and 11 of the main text.
+# **Part 3** draws Figures 1, 4, 5, 6, 7 and 11 of the main text.
 
 # %%
 import os
@@ -1312,6 +1312,141 @@ def figure_s15():
                                                         for d in ("Temp_140ft_degC", "Temp_160ft_degC")}), include_groups=False).round(2)
 
 print(figure_s15())
+
+# %% [markdown]
+# ## Figure 1
+# Earthquakes of M ≥ 7 between 2008 and 2024 with a water-level record at CH-10B: those followed by a verified
+# drop and those without. The coastlines need the cartopy package; without it the points are drawn alone.
+
+# %%
+def figure1():
+    rec = M7[M7["drop"].notna() & M7["lat"].notna()]; resp = rec[rec["responder"].astype(bool)]; none = rec[~rec["responder"].astype(bool)]
+    try:
+        import cartopy.crs as ccrs, cartopy.feature as cfeature
+        fig = plt.figure(figsize=(11, 6)); ax = plt.axes(projection=ccrs.Robinson(central_longitude=-150)); ax.set_global()
+        ax.add_feature(cfeature.LAND, facecolor="0.84", edgecolor="none"); kw = dict(transform=ccrs.PlateCarree()); fig.canvas.draw()
+    except Exception as e:
+        plt.close("all"); print("drawn without coastlines:", type(e).__name__)
+        fig, ax = plt.subplots(figsize=(11, 6)); ax.set_xlim(-180, 180); ax.set_ylim(-90, 90); kw = {}
+    ax.scatter(none["lon"], none["lat"], s=28, c="#1a9850", edgecolor="none", zorder=3, label=f"M ≥ 7, no drop detected (n={len(none)})", **kw)
+    ax.scatter(resp["lon"], resp["lat"], s=110, c="#3b4cc0", edgecolor="none", zorder=4, label=f"M ≥ 7, verified drop (n={len(resp)})", **kw)
+    ax.scatter([CONST["WELL"]["lon"]], [CONST["WELL"]["lat"]], marker="s", s=120, c="#d62728", edgecolor="w", lw=1.2, zorder=5, label="Long Valley Caldera", **kw)
+    ax.legend(loc="lower left", fontsize=8, frameon=False); save(fig, "Figure01.png")
+
+figure1()
+
+# %% [markdown]
+# ## Figure 4
+# Water level and earthquakes during two swarms in 2014. Earthquakes are from the relocated catalog of Shelly
+# et al. (2016); distance is from the first earthquakes of the swarm, with the distance pressure would diffuse,
+# r = √(4πDt).
+
+# %%
+import matplotlib.dates as mdates
+SERIES = pd.read_csv(os.path.join(DATA, "series.csv"))
+SWARMS = (("2014-07-07 00:00", "2014-07-10 12:00"), ("2014-09-25 00:00", "2014-09-30 00:00")); SWARM_RADIUS_KM = 4.0
+
+def load_series(name):
+    """A saved window: water level as a pandas Series, or velocity as (times, m/s, station)."""
+    z = np.load(os.path.join(DATA, "series", name), allow_pickle=True)
+    if "y" in z.files: return pd.Series(z["y"], index=pd.to_datetime(z["t"]))
+    return pd.to_datetime(int(z["t0"]) + (np.arange(len(z["v"]))*float(z["delta"])*1e9).astype("int64")), z["v"].astype(float), str(z["station"])
+
+def swarm(cat, w0, w1):
+    """Earthquakes of one swarm: time, distance from its first earthquakes (km), depth, magnitude. The swarm starts when
+    five earthquakes come within an hour; distance is from the median position of those five."""
+    t = pd.to_datetime(cat["time"], utc=True, format="ISO8601").dt.tz_convert(None); m = (t >= w0) & (t <= w1); c = cat[m].copy(); c["t"] = t[m]
+    la0, lo0, z0 = c["lat"].median(), c["lon"].median(), c["depth"].median(); kx = 111.19*np.cos(np.radians(la0))
+    r0 = np.sqrt(((c["lat"] - la0)*111.19)**2 + ((c["lon"] - lo0)*kx)**2 + (c["depth"] - z0)**2)
+    c = c[r0 <= SWARM_RADIUS_KM].sort_values("t").reset_index(drop=True); ts = c["t"].values.astype("datetime64[s]").astype(float)
+    nxt = np.searchsorted(ts, ts + 3600.0) - np.arange(len(ts)); i0 = int(np.argmax(nxt >= 5)) if (nxt >= 5).any() else 0
+    f = c.iloc[i0:i0 + 5]; la, lo, z = f["lat"].median(), f["lon"].median(), f["depth"].median(); c = c.iloc[i0:]
+    d = np.sqrt(((c["lat"] - la)*111.19)**2 + ((c["lon"] - lo)*kx)**2 + (c["depth"] - z)**2)
+    return dict(t=c["t"].values, d=d.values, z=c["depth"].values, mag=c["mag"].values, t0=c["t"].iloc[0])
+
+def figure4():
+    cat = pd.read_csv(os.path.join(DATA, "shelly2016.csv.gz"))
+    fig, ax = plt.subplots(3, 2, figsize=(10, 7.2), gridspec_kw=dict(hspace=0.12, wspace=0.16, height_ratios=[0.8, 1, 1]))
+    for j, (w0, w1) in enumerate(SWARMS):
+        w0, w1 = pd.Timestamp(w0), pd.Timestamp(w1); a, b, c = ax[:, j]; seg = load_series(f"fig4_wl_{j}.npz")
+        a.plot(seg.index, seg.values, color="#3b78c4", lw=0.9); a.set_ylim(np.nanmedian(seg.values) - 0.6, np.nanmedian(seg.values) + 0.6)
+        S = swarm(cat, w0, w1); big = S["mag"] >= 1.0
+        for x, y in ((b, S["d"]), (c, S["z"])):
+            x.plot(S["t"][~big], y[~big], ".", color="0.6", ms=2, rasterized=True); x.plot(S["t"][big], y[big], ".", color="k", ms=3, rasterized=True)
+        tt = pd.date_range(S["t0"], w1, periods=300); sec = (tt - S["t0"]).total_seconds().values
+        for D, ls in ((1.0, "-"), (2.0, "--")): b.plot(tt, np.sqrt(4*np.pi*D*sec)/1e3, color="k", lw=1.0, ls=ls, label=f"{D:g} m²/s")
+        b.set_ylim(0, max(np.nanpercentile(S["d"], 99)*1.1, 1.0)); c.set_ylim(np.nanpercentile(S["z"], 99.5) + 0.2, np.nanpercentile(S["z"], 0.5) - 0.2)
+        if j == 0: b.legend(fontsize=7, frameon=False, loc="upper right", title="r = √(4πDt)", title_fontsize=7)
+        for x, lab in zip((a, b, c), ("ab"[j], "cd"[j], "ef"[j])):
+            x.set_xlim(w0, w1); x.xaxis.set_major_locator(mdates.DayLocator()); x.grid(color="0.85", lw=0.6); x.text(0.02, 0.93, lab, transform=x.transAxes, fontweight="bold", va="top")
+        a.tick_params(labelbottom=False); b.tick_params(labelbottom=False); c.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d")); c.set_xlabel("Date (UTC), 2014")
+    ax[0, 0].set_ylabel("Water Level (m)"); ax[1, 0].set_ylabel("Distance from first event (km)"); ax[2, 0].set_ylabel("Depth (km)"); save(fig, "Figure04.png")
+
+figure4()
+
+# %% [markdown]
+# ## Figures 5 and 6
+# Water level and vertical ground velocity for the 17 December 2016 M7.9 Papua New Guinea earthquake (Figure 5)
+# and for three earthquakes of 4 to 6 July 2019 (Figure 6).
+
+# %%
+def beachball(ax, event_id, box):
+    """Focal mechanism (lower hemisphere), if the obspy package is installed."""
+    try:
+        from obspy.imaging.beachball import beach
+        mt = json.load(open(os.path.join(DATA, "fits", "focal_mechanisms.json")))[event_id.split(":")[-1]]
+        b = ax.inset_axes(box); b.set_aspect("equal"); b.axis("off"); b.add_collection(beach(mt, xy=(0, 0), width=1.8, facecolor="k")); b.set_xlim(-1, 1); b.set_ylim(-1, 1)
+    except Exception as e:
+        print("focal mechanism not drawn:", type(e).__name__)
+
+def surface_wave_arrival(t, v, t_event, distance_km, band=(0.01, 0.1), speeds=(5.0, 2.5), smooth_s=30.0, frac=0.2):
+    """When the long-period surface waves arrive, read from the seismogram: the last time before the peak of the smoothed
+    envelope (0.01-0.1 Hz, between the arrival times for 5 and 2.5 km/s) that the envelope is below a fifth of that peak."""
+    from scipy.signal import hilbert
+    dt = (t[1] - t[0]).total_seconds(); env = np.abs(hilbert(bandpass(v, dt, band))); k = max(int(smooth_s/dt), 1); env = np.convolve(env, np.ones(k)/k, mode="same")
+    ts = (t - t_event).total_seconds().values; w = (ts >= distance_km/speeds[0]) & (ts <= distance_km/speeds[1] + 60.0)
+    i0 = np.where(w)[0][0]; ip = i0 + int(np.argmax(env[w])); below = np.where(env[i0:ip + 1] < frac*env[w].max())[0]
+    return t[i0 + (below[-1] + 1 if len(below) else 0)]
+
+def figure5():
+    from scipy.signal import spectrogram, resample_poly
+    s = SERIES.iloc[:2]; wl = load_series(s["file"].iloc[0]); t, v, sta = load_series(s["file"].iloc[1]); eid = s["event_id"].iloc[1]
+    row = EVENTS[EVENTS["event_id"] == eid].iloc[0]; t_ev = row["time"].tz_convert(None); dt = (t[1] - t[0]).total_seconds()
+    fig, ax = plt.subplots(3, 1, figsize=(7.5, 6.5), sharex=True, gridspec_kw=dict(hspace=0))
+    ax[0].plot(wl.index, wl.values, color="#3b78c4", lw=0.8); ax[0].set_ylabel("Water Level (m)")
+    ax[1].plot(t, bandpass(v, dt, (0.01, 0.1))*1e3, color="k", lw=0.5); ax[1].set_ylabel("Velocity (mm/s)"); beachball(ax[1], eid, (0.83, 0.04, 0.15, 0.42))
+    q = int(round(1.0/dt)); v1 = resample_poly(v, 1, q) if q > 1 else v                     # one sample per second is enough for 0 to 0.3 Hz
+    f, tt, S = spectrogram(v1, fs=1.0, nperseg=128, noverlap=112, scaling="density"); keep = (f >= 0.02) & (f <= 0.30)
+    ax[2].pcolormesh(t[0] + pd.to_timedelta(tt, unit="s"), f[keep], 10*np.log10(S[keep] + 1e-30), cmap="viridis", shading="auto", rasterized=True); ax[2].set_ylabel("Frequency (Hz)")
+    marks = [(t_ev + pd.Timedelta(seconds=float(row["arr_P_s"])), "p"), (t_ev + pd.Timedelta(seconds=float(row["arr_S_s"])), "s"),
+             (surface_wave_arrival(t, v, t_ev, float(row["distance_km"])), "surface")]
+    for ta, lab in marks:
+        for a in ax: a.axvline(ta, color="k", lw=1.2)
+        ax[0].text(ta, 0.04, lab + " ", rotation=90, va="bottom", ha="right", style="italic", fontsize=9, transform=ax[0].get_xaxis_transform())
+    ax[2].set_xlim(pd.to_datetime(int(s["t0"].iloc[0])), pd.to_datetime(int(s["t1"].iloc[0]))); ax[2].xaxis.set_major_formatter(mdates.DateFormatter("%H:%M")); ax[2].set_xlabel("Time (hh:mm, UTC)")
+    for a, lab in zip(ax, "abc"): a.text(-0.11, 0.97, lab, transform=a.transAxes, fontweight="bold", va="top")
+    save(fig, "Figure05.png")
+
+figure5()
+
+def figure6():
+    s = SERIES.iloc[2:9]; n = 3; fig = plt.figure(figsize=(11, 8.2)); gs = fig.add_gridspec(3, n, height_ratios=[1.0, 1.25, 1.25], hspace=0.0, wspace=0.28)
+    top = fig.add_subplot(gs[0, :]); pos = top.get_position(); top.set_position([pos.x0, pos.y0 + 0.075, pos.width, pos.height - 0.03]); times = []
+    for j in range(n):
+        a = fig.add_subplot(gs[1, j]); b = fig.add_subplot(gs[2, j]); w = s.iloc[2*j]; z = s.iloc[2*j + 1]; lab = "bcd"[j]
+        wl = load_series(w["file"]); t, v, sta = load_series(z["file"]); row = EVENTS[EVENTS["event_id"] == z["event_id"]].iloc[0]; times.append(row["time"].tz_convert(None))
+        a.plot(wl.index, wl.values, color="#3b4cc0", lw=1.0, marker="o", ms=3); b.plot(t, v*1e3, color="k", lw=0.5); beachball(b, z["event_id"], (0.62, 0.05, 0.36, 0.36))
+        for x in (a, b): x.set_xlim(pd.to_datetime(int(w["t0"])), pd.to_datetime(int(w["t1"]))); x.xaxis.set_major_locator(mdates.MinuteLocator(interval=5))
+        a.tick_params(labelbottom=False); b.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M")); b.set_xlabel("Time (hh:mm, UTC)")
+        a.text(0.03, 0.05, f"{lab}   M{float(row['mag']):.1f}  {times[-1]:%m/%d/%y}", transform=a.transAxes, fontsize=10, fontweight="bold", va="bottom")
+        if j == 0: a.set_ylabel("Water Level (m)"); b.set_ylabel("Vertical Velocity (mm/s)")
+    w = s.iloc[6]; wl = load_series(w["file"]); top.plot(wl.index, wl.values, color="#3b4cc0", lw=0.8)
+    for lab, te in zip("bcd", times): top.axvline(te, color="0.6", lw=0.6, zorder=0); top.text(te, 0.04, " " + lab, transform=top.get_xaxis_transform(), fontweight="bold", fontsize=10)
+    top.set_xlim(pd.to_datetime(int(w["t0"])), pd.to_datetime(int(w["t1"]))); top.set_ylabel("Water Level (m)")
+    top.xaxis.set_major_formatter(mdates.DateFormatter("%m/%d %H:%M")); top.set_xlabel("Date and time (UTC), 2019"); top.text(0.01, 0.05, "a", transform=top.transAxes, fontweight="bold", fontsize=10)
+    save(fig, "Figure06.png")
+
+figure6()
 
 # %% [markdown]
 # ## Figure 7
