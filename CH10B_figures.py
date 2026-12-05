@@ -23,7 +23,8 @@
 # fits). It does not collect data and it does not search for model parameters; it reads the fitted values.
 #
 # **Part 1** is the model of Section 5.5 (Equations 1-7) and Figures 9 and 10, which need no data.
-# **Part 2** reads the data bundle and draws the figures of the Supporting Information (Figures S1 to S14).
+# **Part 2** reads the data and draws the figures of the Supporting Information (Figures S1 to S15).
+# **Part 3** draws Figures 7 and 11 of the main text.
 
 # %%
 import os
@@ -959,20 +960,21 @@ def model_all_events(p, depth_km=float(CONST["MODEL_DEPTH_KM"])):
                          fault_rise_kPa=float(net_change(deep, rec["dt"]).max()/1e3)))
     return pd.DataFrame(rows)
 
-# The runs saved by the working notebook. Its last run chose, among the sets that fit Ridgecrest equally well, a set close to
-# but not identical with Table 2 (CONST["model_best"]); the statistics quoted in Section 5.6 and Text S4 are from these saved runs.
-# model_all_events(P_BEST) repeats the runs with the Table 2 values.
-MODELED = fits("model_vs_obs.csv").rename(columns={"frac_rise_m": "fracture_rise_m", "fault_depth_rise_kPa": "fault_rise_kPa"})
-MODELED["time"] = pd.to_datetime(MODELED["time"], utc=True, format="ISO8601")
-
 def prediction_summary(T):
     T = T.sort_values("obs_drop_m", ascending=False); r = (T["model_drop_m"]/T["obs_drop_m"]).values; top = r[:15]
     return (f"15 largest drops: {((top < 2) & (top > 0.5)).sum()} within a factor of 2, overpredicted by {np.round(top[top >= 2], 1).tolist()}, "
             f"underpredicted by {np.round(1/top[top <= 0.5], 1).tolist()}; all {len(r)}: {((r < 2) & (r > 0.5)).sum()} within a factor of 2, "
             f"{(r <= 0.5).sum()} underpredicted; typical factor {10**np.sqrt(np.mean(np.log10(r)**2)):.1f}")
 
-print("saved runs:    ", prediction_summary(MODELED))
-MODELED_TABLE2 = model_all_events(P_BEST); print("Table 2 values:", prediction_summary(MODELED_TABLE2))
+def power_law_left_out(T):
+    """Typical factor by which a power law in peak strain, fitted by least squares with each earthquake left out in turn, misses the drops."""
+    x, y = np.log10(T["eps0"].values), np.log10(T["obs_drop_m"].values); e = []
+    for i in range(len(x)):
+        k = np.arange(len(x)) != i; e.append(np.polyval(np.polyfit(x[k], y[k], 1), x[i]) - y[i])
+    return float(10**np.sqrt(np.mean(np.square(e))))
+
+MODELED = model_all_events(P_BEST)
+print(prediction_summary(MODELED)); print(f"power law in peak strain, each earthquake left out: typical factor {power_law_left_out(MODELED):.1f}")
 
 def figure_s9():
     T = MODELED; lo = WL_FLOOR; fig, (a, b, c) = plt.subplots(1, 3, figsize=(17, 5)); blue, red = "#3b78c4", "#c0392b"
@@ -1286,3 +1288,110 @@ def figure_s14(n_events=4, cuts=(0.0, 0.5, 1.0)):
     fig.tight_layout(); save(fig, "FigureS14.png"); return list(sel["name"])
 
 print(figure_s14())
+
+# %% [markdown]
+# ## Text S8. Water temperature (Figure S15)
+# Temperature at 140 ft (43 m) and 160 ft (49 m) in the well, from 30 minutes before to 90 minutes after the
+# arrival of the Rayleigh waves, for the earthquakes of Table 1. Each curve is the change from its median
+# before the arrival.
+
+# %%
+def figure_s15():
+    C = pd.read_csv(os.path.join(DATA, "temperature_clips.csv.gz")); ranks = sorted(C["rank"].unique()); step = 1.0
+    fig, ax = plt.subplots(1, 2, figsize=(11, 0.45*len(ranks) + 2.2), sharey=True)
+    for a, col, depth in zip(ax, ("Temp_140ft_degC", "Temp_160ft_degC"), ("43 m", "49 m")):
+        for i, k in enumerate(ranks):
+            c = C[C["rank"] == k].drop_duplicates("minutes").sort_values("minutes"); y = c[col] - c.loc[c["minutes"] < 0, col].median()
+            a.plot(c["minutes"], y - i*step, color="k", lw=0.7); a.text(91, -i*step, f"{k}", fontsize=8, va="center")
+        a.axvline(0, color="0.5", lw=0.8); a.set_xlim(-30, 96); a.set_xlabel("minutes since the Rayleigh wave arrived")
+        a.text(0.02, 0.97, f"temperature at {depth}", transform=a.transAxes, va="top", fontsize=9)
+    ax[0].set_ylabel(f"change in temperature (°C); curves offset by {step:g} °C")
+    for a, s in zip(ax, "ab"): a.set_title(s, loc="left", fontsize=11)
+    fig.tight_layout(); save(fig, "FigureS15.png")
+    return C.groupby("rank").apply(lambda c: pd.Series({d: float((c.loc[c["minutes"] > 0, d].agg(["min", "max"]) - c.loc[c["minutes"] < 0, d].median()).abs().max())
+                                                        for d in ("Temp_140ft_degC", "Temp_160ft_degC")}), include_groups=False).round(2)
+
+print(figure_s15())
+
+# %% [markdown]
+# ## Figure 7
+# Water-level drop against peak vertical ground velocity of the surface waves (0.01–0.1 Hz) for the earthquakes
+# of M ≥ 7 whose response was verified by hand. The solid line is a least-squares fit in logarithms to the
+# drops on the high-frequency record, with a band from bootstrap resamples; the dashed line is the same fit
+# to the drops the model predicts with the Table 2 parameters.
+
+# %%
+def power_law_fit(x, y, n_boot=2000, seed=0):
+    """Least squares of log₁₀ y on log₁₀ x, with the earthquakes resampled with replacement.
+    Returns the exponent, its 95% range, the coefficient, and the fitted curve with its 95% band."""
+    lx, ly = np.log10(x), np.log10(y); rng = np.random.default_rng(seed); b0, a0 = np.polyfit(lx, ly, 1)
+    gx = np.linspace(lx.min(), lx.max(), 60); B = []; C = []
+    for _ in range(n_boot):
+        i = rng.integers(0, len(lx), len(lx)); b, a = np.polyfit(lx[i], ly[i], 1); B.append(b); C.append(10**(a + b*gx))
+    lo, hi = np.percentile(B, [2.5, 97.5]); C = np.array(C)
+    return b0, lo, hi, 10**a0, 10**gx, 10**(a0 + b0*gx), np.percentile(C, 2.5, axis=0), np.percentile(C, 97.5, axis=0)
+
+LABEL_OFFSET = {1: (-13, 3), 2: (7, -2), 3: (7, 3), 4: (-13, 3), 5: (7, -4), 6: (7, 3), 7: (-13, 3), 8: (-16, 3), 9: (8, 5), 10: (-17, 2),
+                11: (-17, 4), 12: (9, -9), 13: (-17, -8), 14: (7, 3), 15: (7, 3)}      # where the Table 1 numbers sit (points)
+
+def figure7():
+    from matplotlib.lines import Line2D
+    d = M7[M7["responder"].astype(bool) & (M7["PGV_band"] > 0)]; hi = d["is_highrate"].astype(bool); f = d[hi]
+    b, blo, bhi, a, gx, gy, glo, ghi = power_law_fit(f["PGV_band"].values, f["drop"].values)
+    mv = MODELED.merge(EVENTS[["event_id", "PGV_band"]], on="event_id"); bm, am = np.polyfit(np.log10(mv["PGV_band"]), np.log10(mv["model_drop_m"]), 1)
+    fig, ax = plt.subplots(figsize=(6.4, 5.2))
+    ax.scatter(d["PGV_band"][~hi], d["drop"][~hi], s=44, c="0.55", edgecolor="none", zorder=3); ax.scatter(d["PGV_band"][hi], d["drop"][hi], s=44, c="k", edgecolor="none", zorder=4)
+    g_ = d[~hi].sort_values("drop"); e_ = g_.iloc[-3]
+    ax.annotate("10- to 20-minute\nrecord", (e_["PGV_band"], e_["drop"]), xytext=(34, -18), textcoords="offset points", fontsize=7.5, ha="center", va="top",
+                color="0.35", arrowprops=dict(arrowstyle="-", color="0.5", lw=0.5, shrinkA=0, shrinkB=3))
+    ax.fill_between(gx, glo, ghi, color="0.82", lw=0, zorder=1); ax.plot(gx, gy, color="k", lw=1.4, zorder=2)
+    ax.plot(gx, 10**am*gx**bm, color="k", lw=1.1, ls="--", zorder=2)
+    for _, r in d.iterrows():
+        k = table1_number(r["time"])
+        if k: ax.annotate(f"{k}", (r["PGV_band"], r["drop"]), xytext=LABEL_OFFSET.get(k, (6, 3)), textcoords="offset points", fontweight="bold", style="italic", fontsize=8.5)
+    ax.set_xscale("log"); ax.set_yscale("log"); ax.set_ylim(0.005, 2.2); ax.set_xlim(0.012, 9); ax.grid(color="0.88", lw=0.5, which="both")
+    ax.set_xlabel("Rayleigh Peak Ground Velocity (mm/s)"); ax.set_ylabel("Water Level Drop (m)")
+    rose = ax.inset_axes([0.035, 0.69, 0.26, 0.29], projection="polar"); rose.set_theta_zero_location("N"); rose.set_theta_direction(-1)
+    bins = np.arange(0, 361, 10); th = np.deg2rad(bins[:-1] + 5.0); everyone = M7[M7["drop"].notna()]
+    rose.bar(th, np.histogram(everyone["back_azimuth"], bins)[0], width=np.deg2rad(10), color="0.78", edgecolor="none")
+    rose.bar(th, np.histogram(d["back_azimuth"], bins)[0], width=np.deg2rad(10), color="k", edgecolor="none")
+    rose.set_xticks(np.deg2rad([0, 90, 180, 270])); rose.set_xticklabels(["N", "E", "S", "W"]); rose.tick_params(labelsize=7, pad=-3); rose.set_yticklabels([]); rose.grid(color="0.88", lw=0.4)
+    ax.text(0.165, 0.632, "water level change", transform=ax.transAxes, ha="center", va="top", fontsize=7.5); ax.text(0.165, 0.598, "no response", transform=ax.transAxes, ha="center", va="top", fontsize=7.5, color="0.5")
+    ax.legend(handles=[Line2D([], [], color="k", lw=1.4, label="observed"), Line2D([], [], color="k", lw=1.1, ls="--", label="model")], fontsize=8, frameon=False, loc="lower right", bbox_to_anchor=(0.97, 0.08), handlelength=2.6)
+    for s in ("top", "right"): ax.spines[s].set_visible(False)
+    fig.tight_layout(); save(fig, "Figure07.png")
+    print(f"{len(d)} verified drops ({int(hi.sum())} on the high-frequency record) of {len(everyone)} earthquakes with a record")
+    print(f"observed: drop = {a:.2f} PGV^{b:.2f} (m, mm/s), exponent {blo:.2f} to {bhi:.2f};  model: drop = {10**am:.2f} PGV^{bm:.2f}")
+
+figure7()
+
+# %% [markdown]
+# ## Figure 11
+# The model fitted to the 2019 M7.1 Ridgecrest earthquake.
+
+# %%
+def figure11(n_sets=40):
+    rec = REC0; fig, (a, b, c) = plt.subplots(3, 1, figsize=(6.5, 6.5), gridspec_kw=dict(height_ratios=[1, 1.8, 2.1]))
+    w = (rec["t"] >= -2) & (rec["t"] <= 30); a.plot(rec["t"][w], rec["eps"][w]*1e6, color="k", lw=0.6); a.set_xlim(-2, 30); a.set_xticklabels([]); a.set_ylabel("strain (µε)")
+    wo = (rec["obs_t"] >= -2) & (rec["obs_t"] <= 30); b.axhline(0, color="0.7", lw=0.6)
+    b.step(rec["obs_t"][wo], as_recorded(rec, H0)[wo], where="mid", color="0.45", lw=1.3); b.plot(rec["obs_t"][wo], rec["obs_h"][wo], ".", color="k", ms=4)
+    b.text(0.98, 0.20, "observed", transform=b.transAxes, ha="right", fontsize=8.5); b.text(0.98, 0.08, "model", transform=b.transAxes, ha="right", fontsize=8.5, color="0.45")
+    b.set_xlim(-2, 30); b.set_xlabel("minutes since the Rayleigh wave arrived"); b.set_ylabel("water level change (m)")
+    # c) a fault zone at 2 km with the well's properties; the band is the range over the sets that fit within 25% of the best misfit
+    t, y, _ = fault_zone_pressure(rec, P_BEST, z_km=2.0); m = t >= 1/60.0
+    acc = reported(fits("model_fit.csv")); acc = acc[acc["accepted"].astype(bool)].drop_duplicates(subset=["k0", "S"]).sort_values("L1")
+    acc = acc.iloc[np.unique(np.linspace(0, len(acc) - 1, n_sets).astype(int))]
+    Y = np.array([fault_zone_pressure(rec, to_params(r), z_km=2.0)[1] for _, r in acc.iterrows()])
+    Y = np.vstack([Y, y]); c.fill_between(t[m], np.clip(Y.min(0)[m], 1e-3, None), Y.max(0)[m], color="0.82", lw=0); c.plot(t[m], np.where(y[m] > 0, y[m], np.nan), color="k", lw=2)
+    t6, y6, _ = fault_zone_pressure(rec, P_BEST, z_km=6.0, strain=2.0, k0=0.1, A=10**(1/3)); c.plot(t6[m], y6[m], color="k", lw=1.2, ls="--")
+    c.axhline(5.0, color="0.5", lw=0.7); c.text(70, 5.6, "5 kPa", ha="right", fontsize=8, color="0.4")
+    c.set_xscale("log"); c.set_yscale("log"); c.set_ylim(0.1, 300); c.set_xlim(1/60.0, 72)
+    c.set_xticks([1/60, 1/6, 1, 10, 24, 72]); c.set_xticklabels(["1 min", "10 min", "1 h", "10 h", "1 d", "3 d"]); c.minorticks_off()
+    c.set_xlabel("time since the Rayleigh wave arrived (log scale)"); c.set_ylabel("modeled pore-pressure rise\nin a fault zone (kPa)")
+    for x, s in zip((a, b, c), "abc"):
+        x.text(-0.12, 1.02, s, transform=x.transAxes, fontweight="bold", fontsize=11)
+        for sp in ("top", "right"): x.spines[sp].set_visible(False)
+    fig.tight_layout(); save(fig, "Figure11.png")
+    print(f"2 km: peak {y[t > 0].max():.1f} kPa (range over {len(acc)} accepted sets {Y[:, t > 0].max(1).min():.0f} to {Y[:, t > 0].max(1).max():.0f} kPa)")
+
+figure11()
