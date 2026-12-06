@@ -14,14 +14,17 @@
 # %% [markdown]
 # # CH-10B: water-level drops after distant earthquakes
 #
-# This notebook draws Figures 1, 4, 5, 6, 7, 9, 10 and 11 of the paper, in that order.
+# This notebook draws Figures 1, 4, 5, 6, 7, 9, 10 and 11 of the paper.
 #
-# It reads prepared files in `data/`. It does not download seismograms or search for model parameters; those steps are in a separate working notebook.
-#
-# Run the cells from top to bottom. The whole notebook takes about a minute.
+# Run the cells from top to bottom. The first run installs two packages and takes a few minutes.
 
 
 # %%
+import importlib.util, subprocess, sys
+for pkg in ("cartopy", "obspy"):           # coastlines for Figure 1, focal mechanisms for Figures 5 and 6
+    if importlib.util.find_spec(pkg) is None:
+        print("installing", pkg); subprocess.run([sys.executable, "-m", "pip", "install", "-q", pkg], check=False)
+
 import os, json, urllib.request, zipfile
 import numpy as np, pandas as pd, matplotlib.pyplot as plt, matplotlib.dates as mdates
 from scipy.linalg import solve_banded
@@ -335,7 +338,7 @@ def fault_zone_pressure(rec, p, z_km=FAULT_DEPTH_KM, strain=1.0, k0=1.0, A=1.0, 
 # %% [markdown]
 # ## Figure 1
 #
-# Where the earthquakes were. Large blue dots had a drop that was checked by hand; small green dots had no drop. The coastlines need the `cartopy` package.
+# Where the earthquakes were. Large blue dots had a drop that was checked by hand; small green dots had no drop.
 
 
 # %%
@@ -579,9 +582,9 @@ def figure9(eps0=1e-6, T=20.0, ncyc=6, A_eps0=(0.0, 4.0), relax_cyc=30, show_aft
 fig9_runs = figure9()
 
 # %% [markdown]
-# ## Figure 1
+# ## Figure 10
 #
-# Where the earthquakes were. Large blue dots had a drop that was checked by hand; small green dots had no drop. The coastlines need the `cartopy` package.
+# The same wave, run for many values of $A\varepsilon_0$ and of the distance $L$ between the well and the fracture zone.
 
 
 # %%
@@ -612,9 +615,9 @@ def figure10(eps0=1e-6, T=20.0, ncyc=6, n_grid=25):
 fig10_drop = figure10()
 
 # %% [markdown]
-# ## Figure 1
+# ## Figure 11
 #
-# Where the earthquakes were. Large blue dots had a drop that was checked by hand; small green dots had no drop. The coastlines need the `cartopy` package.
+# The model fitted to the 2019 M7.1 Ridgecrest earthquake: (a) the strain, (b) the modeled and observed water level, (c) the pressure the same model gives in a fault zone 2 km down. The gray band in (c) covers the parameter sets that fit the record about as well as the best one.
 
 
 # %%

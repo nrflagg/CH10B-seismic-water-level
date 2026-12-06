@@ -26,7 +26,7 @@ The water level in well CH-10B drops by centimeters to about a meter within minu
 
 Open the notebook in Jupyter from a copy of this repository, or in Google Colab:
 https://colab.research.google.com/github/nrflagg/CH10B-seismic-water-level/blob/main/CH10B_figures.ipynb
-In Colab it downloads `data/` from this repository. It needs numpy, scipy, pandas and matplotlib; cartopy draws the coastlines of Figure 1 and obspy the focal mechanisms of Figures 5 and 6. It runs in about a minute.
+In Colab it downloads `data/` from this repository. It needs numpy, scipy, pandas and matplotlib; cartopy draws the coastlines of Figure 1 and obspy the focal mechanisms of Figures 5 and 6. The first run installs cartopy and obspy if they are missing.
 
 ## Data sources
 
